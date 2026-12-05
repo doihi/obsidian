@@ -5,15 +5,15 @@ Roblox の UI ライブラリを使ったサンプルです。ライブラリ本
 ## 前提
 
 - Roblox のエグゼキュータ、または Studio（`loadstring` 相当が使える環境）
-- UI ライブラリが先に読み込まれていること
-  - ライブラリは読み込み時に `getgenv().Library`（Studio では `shared.Library`）へ自身を登録します
-  - サンプルはそこから参照するだけで、ライブラリを読み込む処理は行いません
+- `game:HttpGet` と `loadstring`（または `load`）が使えること
+- サンプルは実行時に以下の Library.lua を取得して読み込みます
+  - `https://raw.githubusercontent.com/doihi/obsidian/main/Library.lua`
+  - ライブラリは読み込み時に `getgenv().Library`（Studio では `shared.Library`）へ自身を登録し、サンプルはそこから参照します
 
 ## 使い方
 
-1. UI ライブラリを読み込む
-2. `ui_sample.lua` を実行する
-3. `RightControl` キーでウィンドウの表示/非表示を切り替え
+1. `ui_sample.lua` を実行する（Library.lua は自動で読み込まれます）
+2. `RightControl` キーでウィンドウの表示/非表示を切り替え
 
 ## ファイル構成
 
@@ -27,13 +27,24 @@ Roblox の UI ライブラリを使ったサンプルです。ライブラリ本
 ```lua
 -- ============================================================
 -- UI サンプル
--- このファイルはライブラリ本体を含みません。先にライブラリを
--- 読み込んだ状態で実行してください (getgenv().Library / shared.Library)。
--- 使い方: ライブラリを読み込んだ後、このスクリプトを実行するだけです。
+-- doihi/obsidian の Library.lua を読み込んでからサンプルUIを構築します。
+-- 使い方: このスクリプトを実行するだけです。
+-- 必要なもの: game:HttpGet と loadstring (または load)
 -- ============================================================
 
-local Library = (getgenv and getgenv().Library) or (shared and shared.Library)
-assert(Library ~= nil, "先にUIライブラリを読み込んでください")
+local Library
+
+do
+    local URL = "https://raw.githubusercontent.com/doihi/obsidian/main/Library.lua"
+    local Source = game:HttpGet(URL)
+    local Loader = loadstring or load
+
+    Loader(Source)()
+
+    Library = (getgenv and getgenv().Library) or (shared and shared.Library)
+end
+
+assert(Library ~= nil, "ライブラリの読み込みに失敗しました")
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
