@@ -15884,12 +15884,19 @@ function Library:CreateWindow(WindowInfo)
                UDim2.fromOffset(IconSize + Margin * 2, IconSize + Margin * 2)
     end
 
+    --// Side padding of the frame that holds the icon (matches ButtonPadding)
+    local function GetTabHolderPadLeft()
+        return IsCompact and 0 or 12
+    end
+
     local function GetTabIndicatorLeft(Icon)
         local IconSize = IsCompact and 22 or 18
         local IconX = GetTabIconX(IconSize)
-        --// The indicator is anchored at its left edge, so shift it back by half
-        --// its length: the bar sits centered under the icon, not starting at it
-        return IconX + IconSize * 0.5 - TabButtonsStyle.IndicatorHeight * 0.5
+        --// The icon sits inside the padded ButtonHolder while the indicator is
+        --// parented to the button itself, so the holder's padding has to be
+        --// added back. The indicator is anchored at its left edge, so shift it
+        --// back by half its length: the bar sits centered under the icon.
+        return GetTabHolderPadLeft() + IconX + IconSize * 0.5 - TabButtonsStyle.IndicatorHeight * 0.5
     end
 
     local function HideTabSelectBox()
@@ -17622,6 +17629,21 @@ function Library:CreateWindow(WindowInfo)
         end
     end
 
+    --// Shrinks the tab list to leave room for the bottom panels. Defined here
+    --// because SetUserProfile/SetUserAvatar below call it: a local declared
+    --// after them would not be visible inside their bodies at runtime.
+    local function RefreshTabsForPanels()
+        local Width = TitleHolder.Size.X.Offset
+        local Reserved = 0
+        if UserProfileRefs.Holder and UserProfileRefs.Holder.Visible then
+            Reserved = Reserved + 56
+        end
+        if AvatarPanelRefs.Holder and AvatarPanelRefs.Holder.Visible then
+            Reserved = Reserved + 56
+        end
+        Tabs.Size = UDim2.new(0, Width, 1, -70 - Reserved)
+    end
+
     function Window:SetUserProfile(Info)
         Info = Info or {}
         EnsureUserProfile()
@@ -17726,18 +17748,6 @@ function Library:CreateWindow(WindowInfo)
         end
         RefreshTabsForPanels()
         return Window
-    end
-
-    local function RefreshTabsForPanels()
-        local Width = TitleHolder.Size.X.Offset
-        local Reserved = 0
-        if UserProfileRefs.Holder and UserProfileRefs.Holder.Visible then
-            Reserved = Reserved + 56
-        end
-        if AvatarPanelRefs.Holder and AvatarPanelRefs.Holder.Visible then
-            Reserved = Reserved + 56
-        end
-        Tabs.Size = UDim2.new(0, Width, 1, -70 - Reserved)
     end
 
     local function SetUICorner(UICorner, Corner, HalfValue)
