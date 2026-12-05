@@ -4,11 +4,11 @@ Roblox の UI ライブラリを使ったサンプルです。ライブラリ本
 
 ## 前提
 
-- Roblox のエグゼキュータ、または Studio（`loadstring` 相当が使える環境）
-- `game:HttpGet` と `loadstring`（または `load`）が使えること
+- `game:HttpGet` と `loadstring`（または `load`）が使える環境（Roblox エグゼキュータなど）
 - サンプルは実行時に以下の Library.lua を取得して読み込みます
   - `https://raw.githubusercontent.com/doihi/obsidian/main/Library.lua`
-  - ライブラリは読み込み時に `getgenv().Library`（Studio では `shared.Library`）へ自身を登録し、サンプルはそこから参照します
+- すでにライブラリが読み込まれている場合は、それをそのまま使います（`getgenv().Library` / `shared.Library` を参照）
+- 通常の Roblox Studio には `game:HttpGet` が無いため、その場合は先にライブラリを貼り付けてから実行してください
 
 ## 使い方
 
@@ -28,16 +28,21 @@ Roblox の UI ライブラリを使ったサンプルです。ライブラリ本
 -- ============================================================
 -- UI サンプル
 -- doihi/obsidian の Library.lua を読み込んでからサンプルUIを構築します。
+-- すでにライブラリが読み込まれている場合はそれを使います。
 -- 使い方: このスクリプトを実行するだけです。
 -- 必要なもの: game:HttpGet と loadstring (または load)
 -- ============================================================
 
-local Library
+local Library = (getgenv and getgenv().Library) or (shared and shared.Library)
 
-do
+if not Library then
+    assert(game.HttpGet, "game:HttpGet が使えません。エグゼキュータで実行してください")
+
     local URL = "https://raw.githubusercontent.com/doihi/obsidian/main/Library.lua"
     local Source = game:HttpGet(URL)
     local Loader = loadstring or load
+
+    assert(Loader, "loadstring / load が使えません")
 
     Loader(Source)()
 
@@ -74,11 +79,15 @@ local Window = Library:CreateWindow({
 Window:AddTag({ Text = "v1.0", Color = "AccentColor" })
 
 --// 左下のユーザーパネル
-Window:SetUserProfile({
+--// 旧バージョンの Library.lua では内部エラーになるため保護しています
+local ProfileOk, ProfileErr = pcall(Window.SetUserProfile, Window, {
     UserId = LocalPlayer.UserId,
     Name = LocalPlayer.Name,
     Status = "ACTIVE",
 })
+if not ProfileOk then
+    warn("ユーザーパネルを作成できませんでした: " .. tostring(ProfileErr))
+end
 
 --// ---------- タブ ----------
 local Home = Window:AddTab({
