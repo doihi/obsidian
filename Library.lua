@@ -511,7 +511,7 @@ local Templates = {
         --// Fixed width of the left tab column (no longer 30% of the window)
         SidebarWidth = 180,
         MinSidebarWidth = 128,
-        SidebarCompactWidth = 48,
+        SidebarCompactWidth = 52,
         SidebarCollapseThreshold = 0.5,
 
         --// Dragging \\--
