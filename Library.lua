@@ -420,6 +420,8 @@ local Templates = {
     --// Library \\--
     Window = {
         Title = "No Title",
+        --// Startup splash overlay. Off by default; pass Splash = true to enable.
+        Splash = false,
         --// Name shown on the splash overlay only; defaults to Title
         SplashTitle = nil,
         Footer = "No Footer",
@@ -506,6 +508,8 @@ local Templates = {
         MinContainerWidth = 256,
 
         --// Snapping \\--
+        --// Fixed width of the left tab column (no longer 30% of the window)
+        SidebarWidth = 180,
         MinSidebarWidth = 128,
         SidebarCompactWidth = 48,
         SidebarCollapseThreshold = 0.5,
@@ -15312,7 +15316,7 @@ function Library:CreateWindow(WindowInfo)
         WindowInfo.MinSidebarWidth = WindowInfo.SidebarMinWidth
     end
     WindowInfo.MinSidebarWidth = math.max(64 + TabButtonsStyle.Padding * 2, WindowInfo.MinSidebarWidth)
-    WindowInfo.SidebarCompactWidth = math.max(40 + TabButtonsStyle.Padding * 2, WindowInfo.SidebarCompactWidth)
+    --// The compact width is used exactly as configured (fixed), not raised by padding
     WindowInfo.SidebarCollapseThreshold = math.clamp(WindowInfo.SidebarCollapseThreshold, 0.1, 0.9)
     WindowInfo.CompactWidthActivation = math.max(40 + TabButtonsStyle.Padding * 2, WindowInfo.CompactWidthActivation)
     WindowInfo.SnapDistance = math.max(0, WindowInfo.SnapDistance)
@@ -15391,7 +15395,13 @@ function Library:CreateWindow(WindowInfo)
         AvoidCoreGui = WindowInfo.SnapAvoidCoreGui,
     }
 
-    local InitialLeftWidth = math.ceil(WindowInfo.Size.X.Offset * 0.3)
+    --// Fixed tab column width. On very small windows it may shrink, but it
+    --// never takes more room than the content area's minimum allows
+    local InitialLeftWidth = math.clamp(
+        WindowInfo.SidebarWidth,
+        WindowInfo.SidebarCompactWidth,
+        math.max(WindowInfo.SidebarCompactWidth, WindowInfo.Size.X.Offset - WindowInfo.MinContainerWidth - 1)
+    )
     local IsCompact = WindowInfo.SidebarCompacted
     local LastExpandedWidth = InitialLeftWidth
 
@@ -15409,7 +15419,7 @@ function Library:CreateWindow(WindowInfo)
     --// name fades in, then one second later grows into the exact window rect
     --// and swaps directly into the real window. A failure here can never
     --// affect the main UI. The splash inherits the window's glow/shadow. \\--
-    local SplashState = 0 -- 0 = not started, 1 = splash playing, 3 = done
+    local SplashState = WindowInfo.Splash and 0 or 3 -- 0 = not started, 1 = splash playing, 3 = done
     local SplashHoldTime = 2 -- hold the icon-only square
     local SplashTitleFadeTime = 1 -- stretch into the icon+title pill
     local SplashTitleHoldTime = 1 -- hold the pill before the window reveal
@@ -15788,7 +15798,7 @@ function Library:CreateWindow(WindowInfo)
 
     local function StartStartupSplash()
         SplashLog("StartStartupSplash state=", tostring(SplashState))
-        if SplashState ~= 1 then
+        if not WindowInfo.Splash or SplashState ~= 1 then
             return
         end
         local Built, BuildErr = pcall(BuildStartupSplash)
@@ -15831,7 +15841,7 @@ function Library:CreateWindow(WindowInfo)
 
     --// Show the startup icon immediately; the rest of the window is built
     --// behind it, so the user gets instant feedback instead of a blank screen
-    if WindowInfo.AutoShow and not Library.ActiveLoading and not (WindowInfo.AutoMinimize and WindowInfo.Minimizable) then
+    if WindowInfo.Splash and WindowInfo.AutoShow and not Library.ActiveLoading and not (WindowInfo.AutoMinimize and WindowInfo.Minimizable) then
         print("[splash] early build at createwindow locals time")
         pcall(BuildStartupSplash)
     else
@@ -15853,10 +15863,21 @@ function Library:CreateWindow(WindowInfo)
         return Scale
     end
 
+    --// X of the tab icon: left aligned when expanded, centered in the button
+    --// when compact (the button is the column width minus its side padding)
+    local function GetTabIconX(IconSize)
+        if not IsCompact then
+            return 11
+        end
+
+        local ContentWidth = WindowInfo.SidebarCompactWidth - TabButtonsStyle.Padding * 2
+        return math.max(0, (ContentWidth - IconSize) * 0.5)
+    end
+
     local function GetTabSelectBoxRect(Icon)
         local Margin = 4
         local IconSize = IsCompact and 22 or 18
-        local IconX = IsCompact and (40 - IconSize) * 0.5 or 11
+        local IconX = GetTabIconX(IconSize)
 
         --// Fixed layout matches the icon's own Position exactly
         return UDim2.new(0, IconX - Margin, 0.5, 0),
@@ -15865,8 +15886,10 @@ function Library:CreateWindow(WindowInfo)
 
     local function GetTabIndicatorLeft(Icon)
         local IconSize = IsCompact and 22 or 18
-        local IconX = IsCompact and (40 - IconSize) * 0.5 or 11
-        return IconX + IconSize * 0.5
+        local IconX = GetTabIconX(IconSize)
+        --// The indicator is anchored at its left edge, so shift it back by half
+        --// its length: the bar sits centered under the icon, not starting at it
+        return IconX + IconSize * 0.5 - TabButtonsStyle.IndicatorHeight * 0.5
     end
 
     local function HideTabSelectBox()
@@ -17215,6 +17238,29 @@ function Library:CreateWindow(WindowInfo)
     local Window = {}
     local Fading = false
 
+    --// API: enable/disable the startup splash. Omitted/nil means off; true enables it.
+    function Window:SetSplash(Enabled: boolean?)
+        local IsEnabled = Enabled == true
+        WindowInfo.Splash = IsEnabled
+
+        if not IsEnabled then
+            if SplashState == 1 then
+                pcall(DismissStartupSplash)
+                MainFrame.Visible = Library.Toggled
+            elseif SplashState ~= 3 then
+                SplashState = 3
+            end
+
+            if not Library.WindowReady then
+                Library:DrainSplashReadyQueue()
+            end
+        elseif SplashState == 3 and not Library.WindowReady then
+            SplashState = 0
+        end
+
+        return Window
+    end
+
     local UserProfileRefs = {
         Holder = nil,
         Avatar = nil,
@@ -18515,7 +18561,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             local IconSize = IsCompact and 22 or 18
-            local IconX = IsCompact and (40 - IconSize) * 0.5 or 11
+            local IconX = GetTabIconX(IconSize)
 
             Button.Label.Visible = not IsCompact
             Button.Icon.AnchorPoint = Vector2.new(0, 0.5)
@@ -18673,7 +18719,7 @@ function Library:CreateWindow(WindowInfo)
     end
 
     function Window:SetSidebarWidth(Width)
-        Width = math.clamp(Width, 48, MainFrame.Size.X.Offset - WindowInfo.MinContainerWidth - 1)
+        Width = math.clamp(Width, WindowInfo.SidebarCompactWidth, MainFrame.Size.X.Offset - WindowInfo.MinContainerWidth - 1)
 
         DividerLine.Position = UDim2.fromOffset(Width, 0)
 
@@ -18839,7 +18885,7 @@ function Library:CreateWindow(WindowInfo)
                 Parent = ButtonHolder,
             })
             local IconSize = IsCompact and 22 or 18
-            local IconX = IsCompact and (40 - IconSize) * 0.5 or 11
+            local IconX = GetTabIconX(IconSize)
             TabLabel = New("TextLabel", {
                 BackgroundTransparency = 1,
                 Position = UDim2.fromOffset(IconX + IconSize + 6, 0),
@@ -21333,7 +21379,7 @@ function Library:CreateWindow(WindowInfo)
             })
 
             local IconSize = IsCompact and 22 or 18
-            local IconX = IsCompact and (40 - IconSize) * 0.5 or 11
+            local IconX = GetTabIconX(IconSize)
             TabLabel = New("TextLabel", {
                 BackgroundTransparency = 1,
                 Position = UDim2.fromOffset(IconX + IconSize + 6, 0),
@@ -22304,6 +22350,11 @@ function Library:CreateWindow(WindowInfo)
         end
         end --// SplashDeferred
 
+        --// With no splash there is no expand timer to release deferred callbacks.
+        if Library.Toggled and not SplashDeferred and not Library.WindowReady then
+            Library:DrainSplashReadyQueue()
+        end
+
         if WindowInfo.UnlockMouseWhileOpen then
             ModalElement.Modal = Library.Toggled
         end
@@ -22340,6 +22391,10 @@ function Library:CreateWindow(WindowInfo)
 
     function Library:Toggle(Value: boolean?)
         return Window:Toggle(Value)
+    end
+
+    function Library:SetSplash(Enabled: boolean?)
+        return Window:SetSplash(Enabled)
     end
 
     if WindowInfo.EnableSidebarResize then
