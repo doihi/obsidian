@@ -18571,8 +18571,8 @@ function Library:CreateWindow(WindowInfo)
             Button.Label.Position = UDim2.fromOffset(IconX + IconSize + 6, 0)
             Button.Label.Size = UDim2.new(1, -(IconX + IconSize + 6), 1, 0)
             Button.Padding.PaddingBottom = UDim.new(0, IsCompact and 6 or 11)
-            Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 6 or 12)
-            Button.Padding.PaddingRight = UDim.new(0, IsCompact and 6 or 12)
+            Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 0 or 12)
+            Button.Padding.PaddingRight = UDim.new(0, IsCompact and 0 or 12)
             Button.Padding.PaddingTop = UDim.new(0, IsCompact and 6 or 11)
         end
 
@@ -18879,8 +18879,10 @@ function Library:CreateWindow(WindowInfo)
             })
             ButtonPadding = New("UIPadding", {
                 PaddingBottom = UDim.new(0, IsCompact and 6 or 11),
-                PaddingLeft = UDim.new(0, IsCompact and 6 or 12),
-                PaddingRight = UDim.new(0, IsCompact and 6 or 12),
+                --// Compact has no side padding: the icon is already centered by
+                --// GetTabIconX, and extra padding would push it right
+                PaddingLeft = UDim.new(0, IsCompact and 0 or 12),
+                PaddingRight = UDim.new(0, IsCompact and 0 or 12),
                 PaddingTop = UDim.new(0, IsCompact and 6 or 11),
                 Parent = ButtonHolder,
             })
@@ -21372,8 +21374,10 @@ function Library:CreateWindow(WindowInfo)
             })
             ButtonPadding = New("UIPadding", {
                 PaddingBottom = UDim.new(0, IsCompact and 6 or 11),
-                PaddingLeft = UDim.new(0, IsCompact and 6 or 12),
-                PaddingRight = UDim.new(0, IsCompact and 6 or 12),
+                --// Compact has no side padding: the icon is already centered by
+                --// GetTabIconX, and extra padding would push it right
+                PaddingLeft = UDim.new(0, IsCompact and 0 or 12),
+                PaddingRight = UDim.new(0, IsCompact and 0 or 12),
                 PaddingTop = UDim.new(0, IsCompact and 6 or 11),
                 Parent = ButtonHolder,
             })
