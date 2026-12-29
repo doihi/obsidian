@@ -520,9 +520,9 @@ local Templates = {
         SidebarCompacted = false,
         MinContainerWidth = 256,
 
-        --// Tab placement: "Sidebar" (default, left column) or "Top" (pill row
-        --// under the title bar, content takes the full width).
-        TabPlacement = "Sidebar",
+        --// Tab placement: "Top" (default, pill row under the title bar, content
+        --// takes the full width) or "Sidebar" (the original left tab column).
+        TabPlacement = "Top",
 
         --// Snapping \\--
         --// Fixed width of the left tab column (no longer 30% of the window)
