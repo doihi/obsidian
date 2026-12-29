@@ -460,8 +460,17 @@ local Templates = {
         DisableNotificationBell = false,
         ShowCustomCursor = true,
 
-        --// Glow \\--
-        Glow = false,
+        --// Glow (halo around the whole window): solid red by default.
+        --// Set Glow = false to turn it off, or GlowGradient = true for a
+        --// red -> black gradient halo (GlowColorSequence / GlowGradientRotation).
+        Glow = true,
+        GlowGradient = false,
+        GlowColor = Color3.fromRGB(255, 45, 45),
+        GlowColorSequence = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 45, 45)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0)),
+        }),
+        GlowGradientRotation = 45,
 
         --// Soft drop shadow behind the window (low-risk visual polish)
         Shadow = true,
@@ -470,12 +479,16 @@ local Templates = {
         ShadowOffset = Vector2.new(0, 6),
         ShadowColor = "DarkColor",
 
-        --// Optional gradient overlay on the main window background
-        Gradient = false,
-        GradientColorSequence = nil,
+        --// Gradient overlay on the main window background: black -> a hint of dark red.
+        --// Set Gradient = false for the plain background.
+        Gradient = true,
+        GradientColorSequence = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(140, 20, 26)),
+        }),
         GradientTransparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.85),
-            NumberSequenceKeypoint.new(1, 1),
+            NumberSequenceKeypoint.new(0, 0.7),
+            NumberSequenceKeypoint.new(1, 0.85),
         }),
         GradientRotation = 35,
 
@@ -545,19 +558,19 @@ local Templates = {
             IndicatorOrientation = "horizontal",
             IndicatorWidth = 2,
             IndicatorHeight = 20,
-            --// Active main-tab aura: static purple -> magenta diagonal gradient over the
-            --// dark tab background, plus a strong outer glow. Set ActiveAura = false
-            --// to get the previous look back.
+            --// Active main-tab aura: no fill inside the tab. A red -> black gradient
+            --// ring sits just outside the tab edge (like an outline), with a soft
+            --// glow spilling further out. Set ActiveAura = false to disable it.
             ActiveAura = true,
             ActiveAuraRotation = 45,
-            ActiveAuraGlowSize = 6,
+            ActiveAuraGlowSize = 1,
             ActiveAuraColorSequence = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(125, 85, 255)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 61, 180)),
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 45, 45)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0)),
             }),
             ActiveAuraTransparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.35),
-                NumberSequenceKeypoint.new(1, 0.55),
+                NumberSequenceKeypoint.new(0, 0.2),
+                NumberSequenceKeypoint.new(1, 0.5),
             }),
         },
     },
@@ -15378,11 +15391,23 @@ function Library:CreateWindow(WindowInfo)
     local HasBackgroundImage = false
     local BottomBackground
     local GlowImage
+    local GlowGradientInstance
     local GlowConfig = {
         Enabled = false,
         Transparency = 0.22,
-        Radius = 24,
+        Radius = 5,
         UseAccent = true,
+        Color = typeof(WindowInfo.GlowColor) == "Color3"
+            and WindowInfo.GlowColor
+            or Color3.fromRGB(255, 45, 45),
+        Gradient = WindowInfo.GlowGradient ~= false,
+        ColorSequence = typeof(WindowInfo.GlowColorSequence) == "ColorSequence"
+            and WindowInfo.GlowColorSequence
+            or ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 45, 45)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0)),
+            }),
+        Rotation = tonumber(WindowInfo.GlowGradientRotation) or 45,
     }
     local ShadowImage
     local ShadowConfig = {
@@ -18135,9 +18160,17 @@ function Library:CreateWindow(WindowInfo)
             return
         end
 
+        if GlowConfig.Gradient then
+            --// The gradient supplies the tint, so the glow image itself stays white.
+            Library.Registry[GlowImage] = nil
+            GlowImage.ImageColor3 = Color3.fromRGB(255, 255, 255)
+            return
+        end
+
         if typeof(Color) == "Color3" then
             --// Detach from the theme so a custom color sticks across theme changes
             GlowConfig.UseAccent = false
+            GlowConfig.Color = Color
             Library.Registry[GlowImage] = nil
             GlowImage.ImageColor3 = Color
         else
@@ -18179,8 +18212,20 @@ function Library:CreateWindow(WindowInfo)
             Parent = ScreenGui,
         })
         UpdateGlowShape()
-        if GlowConfig.UseAccent then
+        if GlowConfig.Gradient then
             SetGlowColor(nil)
+        elseif GlowConfig.UseAccent then
+            SetGlowColor(GlowConfig.Color)
+        end
+
+        if GlowConfig.Gradient then
+            GlowGradientInstance = New("UIGradient", {
+                Color = GlowConfig.ColorSequence,
+                Rotation = GlowConfig.Rotation,
+                Parent = GlowImage,
+            })
+            Library.Registry[GlowImage] = nil
+            GlowImage.ImageColor3 = Color3.fromRGB(255, 255, 255)
         end
 
         Library:GiveSignal(RunService.RenderStepped:Connect(function()
@@ -18210,8 +18255,10 @@ function Library:CreateWindow(WindowInfo)
         end))
     end
 
-    --// Enabled: turn the glow on/off. Options: { Color: Color3?, Transparency: number?, Radius: number? }
-    --// Color defaults to (and follows) the accent color when omitted.
+    --// Enabled: turn the glow on/off. Options: { Color: Color3?, Transparency: number?, Radius: number?,
+    --// Gradient: boolean?, ColorSequence: ColorSequence?, Rotation: number? }
+    --// With Gradient on (the default) the glow is tinted by the gradient sequence;
+    --// otherwise Color defaults to (and follows) the accent color when omitted.
     function Window:SetGlow(Enabled: boolean, Options: { [string]: any }?)
         Options = typeof(Options) == "table" and Options or {}
 
@@ -18221,6 +18268,16 @@ function Library:CreateWindow(WindowInfo)
         if typeof(Options.Radius) == "number" then
             GlowConfig.Radius = math.max(0, Options.Radius)
         end
+        if typeof(Options.Gradient) == "boolean" then
+            GlowConfig.Gradient = Options.Gradient
+        end
+        if typeof(Options.ColorSequence) == "ColorSequence" then
+            GlowConfig.ColorSequence = Options.ColorSequence
+            GlowConfig.Gradient = true
+        end
+        if typeof(Options.Rotation) == "number" then
+            GlowConfig.Rotation = Options.Rotation
+        end
 
         GlowConfig.Enabled = Enabled == true
         WindowInfo.Glow = GlowConfig.Enabled
@@ -18229,6 +18286,18 @@ function Library:CreateWindow(WindowInfo)
             EnsureGlow()
             GlowImage.ImageTransparency = GlowConfig.Transparency
             UpdateGlowShape()
+
+            if GlowGradientInstance then
+                GlowGradientInstance.Enabled = GlowConfig.Gradient == true
+                GlowGradientInstance.Color = GlowConfig.ColorSequence
+                GlowGradientInstance.Rotation = GlowConfig.Rotation
+                if GlowConfig.Gradient then
+                    Library.Registry[GlowImage] = nil
+                    GlowImage.ImageColor3 = Color3.fromRGB(255, 255, 255)
+                end
+            elseif not GlowConfig.Gradient and Options.Color == nil then
+                SetGlowColor(GlowConfig.Color)
+            end
 
             if Options.Color ~= nil then
                 SetGlowColor(typeof(Options.Color) == "Color3" and Options.Color or nil)
@@ -18402,8 +18471,8 @@ function Library:CreateWindow(WindowInfo)
                 ZIndex = 0,
                 Parent = MainFrame,
             })
-            -- Put behind content
-            GradientFrame.ZIndex = MainFrame.ZIndex
+            --// Put behind content: ZIndex 0 keeps it under the ZIndex 1 content
+            --// siblings, so it only tints the window background showing through.
             local Gradient = New("UIGradient", {
                 Parent = GradientFrame,
             })
@@ -18884,6 +18953,7 @@ function Library:CreateWindow(WindowInfo)
         local ButtonHolder
         local ButtonPadding
         local TabAura
+        local TabAuraRing
         local TabAuraGlowStrokes = {}
 
         local TabContainer
@@ -18928,31 +18998,22 @@ function Library:CreateWindow(WindowInfo)
                 local AuraColors = typeof(TabButtonsStyle.ActiveAuraColorSequence) == "ColorSequence"
                     and TabButtonsStyle.ActiveAuraColorSequence
                     or ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, Color3.fromRGB(125, 85, 255)),
-                        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 61, 180)),
+                        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 45, 45)),
+                        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0)),
                     })
                 local AuraTransparency = typeof(TabButtonsStyle.ActiveAuraTransparency) == "NumberSequence"
                     and TabButtonsStyle.ActiveAuraTransparency
                     or NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 0.35),
-                        NumberSequenceKeypoint.new(1, 0.55),
+                        NumberSequenceKeypoint.new(0, 0.2),
+                        NumberSequenceKeypoint.new(1, 0.5),
                     })
                 local AuraRotation = tonumber(TabButtonsStyle.ActiveAuraRotation) or 45
-                if IsTopTabs then
-                    --// Pill aura runs bottom -> top on a single axis: vivid purple at
-                    --// the bottom fading to faint pink at the top.
-                    AuraRotation = 270
-                    AuraTransparency = NumberSequence.new({
-                        NumberSequenceKeypoint.new(0, 0.2),
-                        NumberSequenceKeypoint.new(1, 0.75),
-                    })
-                end
-                local AuraGlowSize = math.clamp(tonumber(TabButtonsStyle.ActiveAuraGlowSize) or 6, 0, 12)
+                local AuraGlowSize = math.clamp(tonumber(TabButtonsStyle.ActiveAuraGlowSize) or 1, 0, 12)
                 local AuraKeypoints = AuraColors.Keypoints
                 local AuraFirstColor = AuraKeypoints[1] and AuraKeypoints[1].Value
-                    or Color3.fromRGB(125, 85, 255)
+                    or Color3.fromRGB(255, 45, 45)
                 local AuraLastColor = AuraKeypoints[#AuraKeypoints] and AuraKeypoints[#AuraKeypoints].Value
-                    or Color3.fromRGB(255, 61, 180)
+                    or Color3.fromRGB(0, 0, 0)
 
                 --// Outer glow: stacked contextual strokes spilling past the tab edge.
                 --// Parenting it to TabButton keeps it clear of the Tabs UIListLayout.
@@ -18967,50 +19028,63 @@ function Library:CreateWindow(WindowInfo)
                     CornerRadius = UDim.new(0, (IsTopTabs and 18 or TabButtonsStyle.CornerRadius) + AuraGlowSize),
                     Parent = AuraGlow,
                 })
-                local AuraGlowSteps = 5
+                local AuraGlowSteps = 3
                 for Step = 1, AuraGlowSteps do
                     local StepT = Step / AuraGlowSteps
                     local GlowStroke = New("UIStroke", {
                         ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
-                        Color = AuraFirstColor:Lerp(AuraLastColor, 0.2 + StepT * 0.7),
+                        Color = AuraFirstColor,
                         Thickness = Step,
                         Transparency = 1,
                         Parent = AuraGlow,
                     })
                     table.insert(TabAuraGlowStrokes, {
                         Stroke = GlowStroke,
-                        ActiveTransparency = 0.2 + StepT * 0.5,
+                        ActiveTransparency = 0.2 + StepT * 0.55,
                     })
                 end
 
-                --// Gradient wash over the dark tab background (white base so the
-                --// gradient colors are not multiplied down by MainColor).
-                TabAura = New("Frame", {
+                --// Gradient outline ring just outside the tab edge, with no fill
+                --// inside: the ring is 4px larger than the tab and the dark cover
+                --// below hides its center, leaving only the gradient border.
+                local AuraRadius = IsTopTabs and 18 or TabButtonsStyle.CornerRadius
+                TabAuraRing = New("Frame", {
+                    AnchorPoint = Vector2.new(0.5, 0.5),
                     BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                     BackgroundTransparency = 1,
-                    Size = UDim2.fromScale(1, 1),
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.new(1, 4, 1, 4),
                     Parent = TabButton,
                 })
                 New("UICorner", {
-                    CornerRadius = UDim.new(0, IsTopTabs and 18 or TabButtonsStyle.CornerRadius),
-                    Parent = TabAura,
+                    CornerRadius = UDim.new(0, AuraRadius + 2),
+                    Parent = TabAuraRing,
                 })
                 New("UIGradient", {
                     Color = AuraColors,
                     Rotation = AuraRotation,
                     Transparency = AuraTransparency,
+                    Parent = TabAuraRing,
+                })
+
+                --// Dark inner cover (same color as the tab background itself).
+                TabAura = New("Frame", {
+                    BackgroundColor3 = "MainColor",
+                    BackgroundTransparency = 1,
+                    Size = UDim2.fromScale(1, 1),
+                    Parent = TabButton,
+                })
+                New("UICorner", {
+                    CornerRadius = UDim.new(0, AuraRadius),
                     Parent = TabAura,
                 })
-                local AuraEdge = New("UIStroke", {
-                    ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                    Color = AuraFirstColor:Lerp(AuraLastColor, 0.5),
-                    Thickness = 1,
-                    Transparency = 1,
-                    Parent = TabAura,
-                })
-                table.insert(TabAuraGlowStrokes, {
-                    Stroke = AuraEdge,
-                    ActiveTransparency = 0.1,
+                --// Slight red tint inside the active tab (still no gradient fill),
+                --// following MainColor when the theme changes.
+                TabAura.BackgroundColor3 = Library.Scheme.MainColor:Lerp(Color3.fromRGB(255, 45, 45), 0.06)
+                Library:AddToRegistry(TabAura, {
+                    BackgroundColor3 = function()
+                        return Library.Scheme.MainColor:Lerp(Color3.fromRGB(255, 45, 45), 0.06)
+                    end,
                 })
             end
 
@@ -21279,6 +21353,11 @@ function Library:CreateWindow(WindowInfo)
                 TweenService:Create(TabAura, Library.TweenInfo, {
                     BackgroundTransparency = 0,
                 }):Play()
+                if TabAuraRing then
+                    TweenService:Create(TabAuraRing, Library.TweenInfo, {
+                        BackgroundTransparency = 0,
+                    }):Play()
+                end
                 for _, AuraStroke in TabAuraGlowStrokes do
                     if AuraStroke.Stroke.Parent then
                         TweenService:Create(AuraStroke.Stroke, Library.TweenInfo, {
@@ -21337,6 +21416,11 @@ function Library:CreateWindow(WindowInfo)
                 TweenService:Create(TabAura, Library.TweenInfo, {
                     BackgroundTransparency = 1,
                 }):Play()
+                if TabAuraRing then
+                    TweenService:Create(TabAuraRing, Library.TweenInfo, {
+                        BackgroundTransparency = 1,
+                    }):Play()
+                end
                 for _, AuraStroke in TabAuraGlowStrokes do
                     if AuraStroke.Stroke.Parent then
                         TweenService:Create(AuraStroke.Stroke, Library.TweenInfo, {
@@ -22800,9 +22884,13 @@ function Library:CreateWindow(WindowInfo)
     Library.BackgroundTargets = BackgroundTargets
 
 
-    --// Glow stays opt-in: only build it when explicitly requested via config.
+    --// Window halo glow: on by default (solid red). Disable with Glow = false.
     if WindowInfo.Glow then
-        Window:SetGlow(true)
+        Window:SetGlow(true, {
+            Gradient = WindowInfo.GlowGradient,
+            ColorSequence = WindowInfo.GlowColorSequence,
+            Rotation = WindowInfo.GlowGradientRotation,
+        })
     end
 
     --// Soft shadow is on by default (low-risk polish). Disable with Shadow = false.
