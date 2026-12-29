@@ -563,7 +563,7 @@ local Templates = {
             --// glow spilling further out. Set ActiveAura = false to disable it.
             ActiveAura = true,
             ActiveAuraRotation = 45,
-            ActiveAuraGlowSize = 1,
+            ActiveAuraGlowSize = 2,
             ActiveAuraColorSequence = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 45, 45)),
                 ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0)),
@@ -15394,8 +15394,8 @@ function Library:CreateWindow(WindowInfo)
     local GlowGradientInstance
     local GlowConfig = {
         Enabled = false,
-        Transparency = 0.22,
-        Radius = 5,
+        Transparency = 0.28,
+        Radius = 12,
         UseAccent = true,
         Color = typeof(WindowInfo.GlowColor) == "Color3"
             and WindowInfo.GlowColor
@@ -18273,7 +18273,6 @@ function Library:CreateWindow(WindowInfo)
         end
         if typeof(Options.ColorSequence) == "ColorSequence" then
             GlowConfig.ColorSequence = Options.ColorSequence
-            GlowConfig.Gradient = true
         end
         if typeof(Options.Rotation) == "number" then
             GlowConfig.Rotation = Options.Rotation
@@ -19008,7 +19007,7 @@ function Library:CreateWindow(WindowInfo)
                         NumberSequenceKeypoint.new(1, 0.5),
                     })
                 local AuraRotation = tonumber(TabButtonsStyle.ActiveAuraRotation) or 45
-                local AuraGlowSize = math.clamp(tonumber(TabButtonsStyle.ActiveAuraGlowSize) or 1, 0, 12)
+                local AuraGlowSize = math.clamp(tonumber(TabButtonsStyle.ActiveAuraGlowSize) or 2, 0, 12)
                 local AuraKeypoints = AuraColors.Keypoints
                 local AuraFirstColor = AuraKeypoints[1] and AuraKeypoints[1].Value
                     or Color3.fromRGB(255, 45, 45)
@@ -19028,7 +19027,7 @@ function Library:CreateWindow(WindowInfo)
                     CornerRadius = UDim.new(0, (IsTopTabs and 18 or TabButtonsStyle.CornerRadius) + AuraGlowSize),
                     Parent = AuraGlow,
                 })
-                local AuraGlowSteps = 3
+                local AuraGlowSteps = 5
                 for Step = 1, AuraGlowSteps do
                     local StepT = Step / AuraGlowSteps
                     local GlowStroke = New("UIStroke", {
@@ -19040,7 +19039,7 @@ function Library:CreateWindow(WindowInfo)
                     })
                     table.insert(TabAuraGlowStrokes, {
                         Stroke = GlowStroke,
-                        ActiveTransparency = 0.2 + StepT * 0.55,
+                        ActiveTransparency = 0.25 + StepT * 0.5,
                     })
                 end
 
