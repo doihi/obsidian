@@ -273,6 +273,8 @@ local Library = {
     TabIconSpinInfo = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
     SmoothScrollInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
     SmoothScrollDistance = 120,
+    --// nil = derive the smoothing rate from SmoothScrollInfo.Time (3 / Time, clamped)
+    SmoothScrollSpeed = nil,
 
     Animations = {
         ToggleWindow = false,
@@ -420,8 +422,8 @@ local Templates = {
     --// Library \\--
     Window = {
         Title = "No Title",
-        --// Startup splash overlay. Off by default; pass Splash = true to enable.
-        Splash = false,
+        --// Startup splash overlay. On by default; pass Splash = false to disable.
+        Splash = true,
         --// Name shown on the splash overlay only; defaults to Title
         SplashTitle = nil,
         Footer = "No Footer",
@@ -910,6 +912,82 @@ local function StopTween(Tween: TweenBase, Destroy: boolean?)
     end
 end
 
+--// Smooth scroll: one shared RenderStepped loop (connected only while a frame is
+--// settling) drives every ScrollingFrame with frame-rate-independent exponential
+--// smoothing toward an accumulated target. Wheel ticks only add to the target, so
+--// fast scrolling accumulates instead of restarting an easing curve from a lagging
+--// CanvasPosition (the old Tween-per-tick approach dropped most of the delta), no
+--// Tween/Vector2 churn happens per tick, and the loop costs nothing while idle.
+local SmoothScrollStates = setmetatable({}, { __mode = "k" })
+local SmoothScrollLoop: RBXScriptConnection? = nil
+
+local function SmoothScrollMaxY(Frame: ScrollingFrame): number
+    return math.max(0, Frame.AbsoluteCanvasSize.Y - Frame.AbsoluteWindowSize.Y)
+end
+
+local function StopSmoothScrollLoop()
+    if SmoothScrollLoop then
+        SmoothScrollLoop:Disconnect()
+        SmoothScrollLoop = nil
+    end
+end
+
+local function StepSmoothScrolls(DeltaTime: number)
+    --// Rate from SmoothScrollInfo.Time keeps the old setting meaningful:
+    --// 95% of the distance is covered in roughly that many seconds.
+    local TweenTime = (Library.SmoothScrollInfo and Library.SmoothScrollInfo.Time) or 0.15
+    local Speed = Library.SmoothScrollSpeed or math.clamp(3 / math.max(TweenTime, 0.01), 8, 24)
+    local Alpha = 1 - math.exp(-DeltaTime * Speed)
+    local AnyActive = false
+
+    for Frame, State in pairs(SmoothScrollStates) do
+        if not State.Active then
+            continue
+        end
+        AnyActive = true
+
+        if Library.Unloaded or not Frame.Parent then
+            State.Active = false
+            continue
+        end
+
+        local CurrentY = Frame.CanvasPosition.Y
+        if State.GraceFrames > 0 then
+            --// Ignore a possible native wheel jump for a couple of frames and
+            --// keep easing from the last position we wrote ourselves.
+            State.GraceFrames -= 1
+            CurrentY = State.LastY
+        elseif math.abs(CurrentY - State.LastY) > 1 then
+            --// External change (scrollbar drag, touch scroll, programmatic
+            --// reset): resync to it instead of fighting back toward the target.
+            State.TargetY = CurrentY
+            State.LastY = CurrentY
+            State.Active = false
+            continue
+        end
+
+        State.TargetY = math.clamp(State.TargetY, 0, SmoothScrollMaxY(Frame))
+        local Diff = State.TargetY - CurrentY
+        local NewY = (math.abs(Diff) < 0.5 and State.TargetY) or (CurrentY + Diff * Alpha)
+        Frame.CanvasPosition = Vector2.new(Frame.CanvasPosition.X, NewY)
+        State.LastY = NewY
+
+        if NewY == State.TargetY then
+            State.Active = false
+        end
+    end
+
+    if not AnyActive then
+        StopSmoothScrollLoop()
+    end
+end
+
+local function EnsureSmoothScrollLoop()
+    if not SmoothScrollLoop then
+        SmoothScrollLoop = RunService.RenderStepped:Connect(StepSmoothScrolls)
+    end
+end
+
 function Library:ApplySmoothScroll(ScrollingFrame: ScrollingFrame, PixelsPerTick: number?)
     if typeof(ScrollingFrame) ~= "Instance" then
         return
@@ -923,32 +1001,49 @@ function Library:ApplySmoothScroll(ScrollingFrame: ScrollingFrame, PixelsPerTick
     ScrollingFrame:SetAttribute("SmoothScrollApplied", true)
 
     local Distance = PixelsPerTick or Library.SmoothScrollDistance or 120
-    local ActiveTween: Tween? = nil
+    local State = {
+        Active = false,
+        TargetY = ScrollingFrame.CanvasPosition.Y,
+        LastY = ScrollingFrame.CanvasPosition.Y,
+        GraceFrames = 0,
+        Connections = {},
+    }
+    SmoothScrollStates[ScrollingFrame] = State
 
-    local function SmoothScroll(Delta: number)
-        if not ScrollingFrame.Parent then
+    local function QueueScroll(Delta: number)
+        if Library.Unloaded or not ScrollingFrame.Parent or not ScrollingFrame.ScrollingEnabled then
             return
         end
 
-        local Target = ScrollingFrame.CanvasPosition + Vector2.new(0, Delta)
-        local MaxY = math.max(0, ScrollingFrame.AbsoluteCanvasSize.Y - ScrollingFrame.AbsoluteWindowSize.Y)
-        Target = Vector2.new(Target.X, math.clamp(Target.Y, 0, MaxY))
-
-        if ActiveTween then
-            StopTween(ActiveTween)
+        if not State.Active then
+            --// Start from wherever the frame actually is (it may have been
+            --// scrolled by touch, the scrollbar, or a programmatic reset).
+            State.TargetY = ScrollingFrame.CanvasPosition.Y
+            State.LastY = State.TargetY
         end
-        ActiveTween = TweenService:Create(ScrollingFrame, Library.SmoothScrollInfo, {
-            CanvasPosition = Target,
-        })
-        ActiveTween:Play()
+
+        State.TargetY = math.clamp(State.TargetY + Delta, 0, SmoothScrollMaxY(ScrollingFrame))
+        State.GraceFrames = 2
+        State.Active = true
+        EnsureSmoothScrollLoop()
     end
 
-    ScrollingFrame.MouseWheelForward:Connect(function()
-        SmoothScroll(-Distance)
-    end)
-    ScrollingFrame.MouseWheelBackward:Connect(function()
-        SmoothScroll(Distance)
-    end)
+    table.insert(State.Connections, ScrollingFrame.MouseWheelForward:Connect(function()
+        QueueScroll(-Distance)
+    end))
+    table.insert(State.Connections, ScrollingFrame.MouseWheelBackward:Connect(function()
+        QueueScroll(Distance)
+    end))
+    table.insert(State.Connections, ScrollingFrame.AncestryChanged:Connect(function(_, Parent)
+        if Parent == nil then
+            State.Active = false
+            SmoothScrollStates[ScrollingFrame] = nil
+            for _, Connection in State.Connections do
+                Connection:Disconnect()
+            end
+            table.clear(State.Connections)
+        end
+    end))
 end
 
 local function Trim(Text: string)
