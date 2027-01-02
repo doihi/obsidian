@@ -6,6 +6,7 @@ local clonefunction = (clonefunction or copyfunction or function(func)
 end)
 
 local HttpService: HttpService = cloneref(game:GetService("HttpService"))
+local Players: Players = cloneref(game:GetService("Players"))
 local isfolder, isfile, listfiles = isfolder, isfile, listfiles
 
 if typeof(clonefunction) == "function" then
@@ -158,11 +159,6 @@ local SaveManager = {} do
         "SaveManager_ConfigSort",
     }
     SaveManager.ThemeIgnoreIndexes = {
-        "BackgroundColor",
-        "MainColor",
-        "AccentColor",
-        "OutlineColor",
-        "FontColor",
         "FontFace",
         "ThemeManager_ThemeList",
         "ThemeManager_CustomThemeList",
@@ -385,7 +381,22 @@ local SaveManager = {} do
         },
         Dropdown = {
             Save = function(idx, object)
-                return { type = "Dropdown", idx = idx, value = object.Value, multi = object.Multi }
+                --// Library (1).lua SpecialType dropdowns hold Player/Team Instances;
+                --// store their names so the config stays JSON-encodable
+                local value = object.Value
+                if typeof(value) == "Instance" then
+                    value = tostring(value)
+                elseif typeof(value) == "table" then
+                    local normalized = {}
+                    for key, active in pairs(value) do
+                        if typeof(key) == "Instance" then
+                            key = tostring(key)
+                        end
+                        normalized[key] = active
+                    end
+                    value = normalized
+                end
+                return { type = "Dropdown", idx = idx, value = value, multi = object.Multi }
             end,
             Load = function(idx, data)
                 local object = SaveManager.Library and SaveManager.Library.Options[idx]
@@ -405,6 +416,28 @@ local SaveManager = {} do
                     return true
                 elseif typeof(value) == "table" or typeof(value) == "boolean" then
                     return false, "invalid dropdown value"
+                end
+                --// Resolve saved SpecialType names back to Player/Team Instances
+                if typeof(value) == "string" and typeof(object.SpecialType) == "string" and not object.Multi then
+                    local resolved = nil
+                    pcall(function()
+                        if object.SpecialType == "Player" then
+                            resolved = Players:GetPlayerFromName(value)
+                        elseif object.SpecialType == "Team" then
+                            for _, team in ipairs(Players:GetTeams()) do
+                                if team.Name == value then
+                                    resolved = team
+                                    break
+                                end
+                            end
+                        end
+                    end)
+                    if resolved then
+                        value = resolved
+                    else
+                        object:SetValue(nil)
+                        return true
+                    end
                 end
                 if object.Value ~= value then
                     object:SetValue(value)
@@ -511,7 +544,8 @@ local SaveManager = {} do
                 local values = {}
                 if typeof(object.Value) == "table" then
                     for _, value in ipairs(object.Value) do
-                        values[#values + 1] = value
+                        --// Keep the config JSON-encodable if values are Instances
+                        values[#values + 1] = if typeof(value) == "Instance" then tostring(value) else value
                     end
                 end
                 return { type = "PriorityDropdown", idx = idx, value = values }
@@ -862,7 +896,7 @@ local SaveManager = {} do
             return
         end
         --// Library (1).lua elements carry no NoSave flag, so ignore every
-        --// ThemeManager control by index (palette pickers are per-Scheme-key)
+        --// ThemeManager control by index (palette color pickers are saved)
         local indexes = {
             "ThemeManager_FontFilter",
             "ThemeManager_GuiTransparency",
@@ -888,14 +922,6 @@ local SaveManager = {} do
             "ThemeManager_BindNext",
             "ThemeManager_BindRandom",
         }
-        if typeof(library.Scheme) == "table" then
-            for key in pairs(library.Scheme) do
-                if typeof(key) == "string" then
-                    indexes[#indexes + 1] = "ThemeManager_Palette_" .. key
-                    indexes[#indexes + 1] = key
-                end
-            end
-        end
         self:SetIgnoreIndexes(indexes)
     end
 
